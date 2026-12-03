@@ -1,23 +1,32 @@
-from flask import render_template, url_for, redirect, flash, request
+from flask import url_for, redirect, flash, request, session
 from flask_login import (
     LoginManager,
     login_required,
     login_user,
     logout_user,
+    current_user,
 )
+
 from app import app
-from app.models import User, Feed, Article, download_articles
-from app.forms import LoginForm, AddFeedForm, SearchForm
+from app.forms import LoginForm, AddFeedForm, SearchForm, BlockedWordsForm
 from app.helpers import templated
+from app.models import User, Feed, Article, download_articles
 
 login_manager = LoginManager(app)
 login_manager.login_view = "login"
-login_manager.session_protection = "strong"
+# "strong" logs users out whenever IP/User-Agent changes (e.g. mobile networks),
+# which defeats a month-long login.
+login_manager.session_protection = "basic"
 
 
 @login_manager.user_loader
 def load_user(user_id):
     return User.query.get(int(user_id))
+
+
+@app.route("/")
+def index():
+    return redirect(url_for("items_index"))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -26,7 +35,8 @@ def login():
     form = LoginForm()
     user = User.query.filter_by(username=form.username.data).first()
     if user is not None and user.verify_password(form.password.data):
-        login_user(user)
+        session.permanent = True
+        login_user(user, remember=True)
         return redirect(url_for("index"))
     return dict(form=LoginForm())
 
@@ -39,21 +49,26 @@ def logout():
     return redirect(url_for("login"))
 
 
-@app.route("/")
-@login_required
-def index():
-    return redirect(url_for("feeds_articles"))
-
-
 @app.route("/feeds", methods=["GET", "POST"])
 @login_required
 @templated()
 def feeds_index():
     form = AddFeedForm()
-    if AddFeedForm().validate_on_submit():
-        Feed.add_feed(form.data["name"], form.data["url"])
+    if form.validate_on_submit():
+        Feed.add_feed(form.data["name"], form.data["url"], True)
         flash("Feed has been added", "success")
-    return dict(feeds=Feed.get_all_feeds(), form=form)
+    return dict(feeds=Feed.get_all_feeds_by_date(), form=form)
+
+
+@app.route("/settings", methods=["GET", "POST"])
+@login_required
+@templated("settings.html")
+def settings():
+    bw_form = BlockedWordsForm()
+    if bw_form.validate_on_submit():
+        User.add_blocked_words(current_user, bw_form.data["blocked_words"])
+        flash("Blocked words saved", "success")
+    return dict(bw_form=bw_form)
 
 
 @app.route("/feeds/edit/<feed_id>", methods=["GET", "POST"])
@@ -62,7 +77,12 @@ def feeds_index():
 def feeds_edit(feed_id):
     form = AddFeedForm()
     if form.validate_on_submit():
-        Feed.edit_feed(feed_id, form.data["name"], form.data["url"])
+        Feed.edit_feed(
+            feed_id,
+            form.data["name"],
+            form.data["url"],
+            form.data["show_in_feed"],
+        )
         flash("Feed has been changed", "success")
         return redirect(url_for("feeds_index"))
 
@@ -87,8 +107,7 @@ def feeds_delete(feed_id):
 @templated()
 def feeds_download(feed_id):
     if feed_id is None or feed_id == "all":
-        feeds = Feed.get_all_feeds()
-        print(feeds)
+        feeds = Feed.get_all_feeds_by_date()
     else:
         feeds = Feed.get_feed_by_id(feed_id)
 
@@ -100,6 +119,21 @@ def feeds_download(feed_id):
         return dict(articles_list=articles_list)
     else:
         return "".join(articles_list)
+
+
+@app.route("/feeds/refresh", methods=["GET"])
+def feeds_refresh():
+    import time
+
+    feeds = Feed.get_all_feeds_by_date()
+    articles_list = []
+    for feed in feeds:
+        print("Refreshing feed:", feed.id, feed.url)
+        articles = download_articles(feed.url, feed.id)
+        time.sleep(30)
+        articles_list += articles
+
+    return "".join(articles_list)
 
 
 @app.route("/feeds/articles", defaults={"feed_id": None}, methods=["GET"])
@@ -129,3 +163,44 @@ def search():
         articles = Article.get_all_articles()
 
     return dict(articles=articles, search_query=search_query)
+
+
+@app.route("/items", defaults={"feed_id": None}, methods=["GET"])
+@app.route("/items/<feed_id>/")
+@templated("items_index.html")
+def items_index(feed_id):
+    if feed_id is None:
+        articles = Article.get_last_articles()
+        feed_name = "All"
+    else:
+        feed_name = Feed.get_feed_by_id(feed_id)[0].name
+        articles = Article.get_articles_by_feed_id(feed_id)
+    return dict(
+        articles=articles, feeds=Feed.get_all_feeds(), feed_name=feed_name
+    )
+
+
+@app.route("/items-search", methods=["GET", "POST"])
+@templated("items_index.html")
+def items_search():
+    if request.method == "POST":
+        form = SearchForm()
+        search_query = form.data["article_text"]
+        articles = Article.query.filter(
+            Article.summary.ilike(f"%{search_query}%")
+        ).all()
+    else:
+        search_query = False
+        articles = Article.get_all_articles()
+
+    return dict(
+        articles=articles,
+        search_query=search_query,
+        feeds=Feed.get_all_feeds(),
+    )
+
+
+@app.route("/cleanup", methods=["GET"])
+def cleanup():
+    Article.cleanup()
+    return "Cleanup Done"
