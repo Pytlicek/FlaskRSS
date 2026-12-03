@@ -1,4 +1,4 @@
-from flask import url_for, redirect, flash, request
+from flask import url_for, redirect, flash, request, session
 from flask_login import (
     LoginManager,
     login_required,
@@ -14,7 +14,9 @@ from app.models import User, Feed, Article, download_articles
 
 login_manager = LoginManager(app)
 login_manager.login_view = "login"
-login_manager.session_protection = "strong"
+# "strong" logs users out whenever IP/User-Agent changes (e.g. mobile networks),
+# which defeats a month-long login.
+login_manager.session_protection = "basic"
 
 
 @login_manager.user_loader
@@ -33,7 +35,8 @@ def login():
     form = LoginForm()
     user = User.query.filter_by(username=form.username.data).first()
     if user is not None and user.verify_password(form.password.data):
-        login_user(user)
+        session.permanent = True
+        login_user(user, remember=True)
         return redirect(url_for("index"))
     return dict(form=LoginForm())
 
@@ -51,16 +54,21 @@ def logout():
 @templated()
 def feeds_index():
     form = AddFeedForm()
-    bw_form = BlockedWordsForm()
-    if AddFeedForm().validate_on_submit():
+    if form.validate_on_submit():
         Feed.add_feed(form.data["name"], form.data["url"], True)
         flash("Feed has been added", "success")
-    if BlockedWordsForm().validate_on_submit():
-        blocked_words = bw_form.data.get(
-            "blocked_words", current_user.blocked_words
-        )
-        User.add_blocked_words(current_user, blocked_words)
-    return dict(feeds=Feed.get_all_feeds_by_date(), form=form, bw_form=bw_form)
+    return dict(feeds=Feed.get_all_feeds_by_date(), form=form)
+
+
+@app.route("/settings", methods=["GET", "POST"])
+@login_required
+@templated("settings.html")
+def settings():
+    bw_form = BlockedWordsForm()
+    if bw_form.validate_on_submit():
+        User.add_blocked_words(current_user, bw_form.data["blocked_words"])
+        flash("Blocked words saved", "success")
+    return dict(bw_form=bw_form)
 
 
 @app.route("/feeds/edit/<feed_id>", methods=["GET", "POST"])

@@ -12,6 +12,11 @@ body {
  * Sidebar
  */
 
+/* Sidebar width is user-resizable (sidebar.js sets --sidebar-w, saved in localStorage) */
+:root {
+  --sidebar-w: 200px;
+}
+
 .sidebar {
   position: fixed;
   top: 0;
@@ -22,10 +27,132 @@ body {
   box-shadow: inset -1px 0 0 rgba(0, 0, 0, .1);
 }
 
+.main-content {
+  flex: 0 0 100%;
+  max-width: 100%;
+}
+
+@media (min-width: 768px) {
+  .sidebar {
+    width: var(--sidebar-w);
+  }
+
+  .navbar-brand.sidebar-brand {
+    flex: 0 0 var(--sidebar-w);
+    width: var(--sidebar-w);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .main-content {
+    flex: 0 0 calc(100% - var(--sidebar-w));
+    max-width: calc(100% - var(--sidebar-w));
+    margin-left: var(--sidebar-w);
+  }
+
+  .sidebar .nav-link {
+    padding: .3rem 1rem;
+  }
+
+  .sidebar-resizer {
+    position: absolute;
+    top: 0;
+    right: -3px;
+    bottom: 0;
+    width: 7px;
+    cursor: col-resize;
+    z-index: 101;
+  }
+
+  .sidebar-resizer:hover,
+  .sidebar-resizer.dragging {
+    background: rgba(0, 123, 255, .35);
+  }
+
+  body.sidebar-resizing {
+    cursor: col-resize;
+    user-select: none;
+  }
+}
+
+/* Mobile: sidebar is a normal in-flow block that expands under the navbar */
 @media (max-width: 767.98px) {
   .sidebar {
-    top: 5rem;
+    position: static;
+    padding: 0;
+    box-shadow: none;
+    border-bottom: 1px solid rgba(0, 0, 0, .1);
   }
+
+  .sidebar-sticky {
+    height: auto;
+    max-height: 70vh;
+  }
+
+  /* Feeds as compact wrapping chips instead of one long column */
+  .sidebar .nav {
+    flex-direction: row !important;
+    flex-wrap: wrap;
+    padding: .25rem .5rem;
+  }
+
+  .sidebar .nav-item {
+    border: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .sidebar .nav-link {
+    padding: .2rem .65rem;
+    margin: .15rem;
+    border: 1px solid #ced4da;
+    border-radius: 1rem;
+    background: #fff;
+  }
+
+  .sidebar .nav-link.active {
+    border-color: #007bff;
+  }
+
+  .navbar-brand {
+    flex: 1 1 auto;
+  }
+
+  .navbar .navbar-toggler {
+    top: .35rem;
+  }
+
+  .navbar .search-form {
+    order: 3;
+    flex: 1 0 100%;
+  }
+
+  .navbar .top-links {
+    margin-right: 4.5rem; /* room for the toggler */
+  }
+
+  main {
+    padding-left: 15px;
+    padding-right: 15px;
+  }
+}
+
+.navbar .search-form {
+  flex: 1 1 auto;
+}
+
+.navbar .top-links .nav-link {
+  white-space: nowrap;
+}
+
+.sidebar .nav-link {
+  overflow-wrap: anywhere;
+}
+
+.card-text img {
+  max-width: 100%;
+  height: auto;
 }
 
 .sidebar-sticky {
